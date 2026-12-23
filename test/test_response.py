@@ -446,6 +446,25 @@ class TestResponse:
         assert r.read() == b""
         assert r.read() == b""
 
+    def test_chunked_stream_honors_decode_content(self) -> None:
+        compressed = zlib.compress(b"foobar")
+        raw_chunked = (
+            f"{len(compressed):x}\r\n".encode() + compressed + b"\r\n0\r\n\r\n"
+        )
+
+        class DummySock:
+            def makefile(self, *args: typing.Any, **kwargs: typing.Any) -> BytesIO:
+                return BytesIO(raw_chunked)
+
+        httplib_r = httplib.HTTPResponse(DummySock())  # type: ignore[arg-type]
+        resp = HTTPResponse(
+            httplib_r,
+            headers={"transfer-encoding": "chunked", "content-encoding": "deflate"},
+            preload_content=False,
+            decode_content=True,
+        )
+        assert b"".join(resp.stream()) == b"foobar"
+
     @pytest.mark.parametrize("content_encoding", ["gzip", "x-gzip"])
     def test_chunked_decoding_gzip(self, content_encoding: str) -> None:
         compress = zlib.compressobj(6, zlib.DEFLATED, 16 + zlib.MAX_WBITS)
