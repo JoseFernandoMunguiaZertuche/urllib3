@@ -32,6 +32,7 @@ from urllib3.response import (  # type: ignore[attr-defined]
     BytesQueueBuffer,
     GzipDecoder,
     HTTPResponse,
+    MultiDecoder,
     brotli,
 )
 from urllib3.util.response import is_fp_closed
@@ -1063,6 +1064,30 @@ class TestResponse:
         r = HTTPResponse(fp, headers={"content-encoding": "gzip, gzip"})
 
         assert r.data == b"foo"
+
+    def test_multi_decoding_ignores_identity_coding(self) -> None:
+        compress = zlib.compressobj(6, zlib.DEFLATED, 16 + zlib.MAX_WBITS)
+        data = compress.compress(b"foo")
+        data += compress.flush()
+
+        fp = BytesIO(data)
+        r = HTTPResponse(fp, headers={"content-encoding": "gzip, identity"})
+
+        assert r.data == b"foo"
+
+    def test_multi_decoder_flushes_outer_decoder(self) -> None:
+        decoder = MultiDecoder("deflate, deflate")
+        inner = mock.Mock()
+        inner.decompress.return_value = b"inner"
+        inner.flush.return_value = b" flushed"
+        outer = mock.Mock()
+        outer.decompress.return_value = b"outer"
+        outer.flush.return_value = b" tail"
+        decoder._decoders = [inner, outer]
+
+        assert decoder.flush() == b"inner flushed"
+        outer.decompress.assert_called_once_with(b"")
+        inner.decompress.assert_called_once_with(b"outer tail")
 
     def test_read_multi_decoding_deflate_deflate(self) -> None:
         msg = b"foobarbaz" * 42
