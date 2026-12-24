@@ -32,6 +32,7 @@ from urllib3.response import (  # type: ignore[attr-defined]
     BytesQueueBuffer,
     GzipDecoder,
     HTTPResponse,
+    MultiDecoder,
     brotli,
 )
 from urllib3.util.response import is_fp_closed
@@ -1106,6 +1107,36 @@ class TestResponse:
                 fp,
                 headers={"content-encoding": "gzip, deflate, br, zstd, gzip, deflate"},
             )
+
+    @pytest.mark.parametrize(
+        "content_encoding", ["gzip, identity", "gzip,", "identity, gzip"]
+    )
+    def test_multi_decoding_ignores_identity_and_empty_encodings(
+        self, content_encoding: str
+    ) -> None:
+        payload = gzip.compress(b"hello world")
+        resp = HTTPResponse(
+            BytesIO(payload), headers={"content-encoding": content_encoding}
+        )
+        assert resp.data == b"hello world"
+
+    def test_multi_decoder_flushes_every_decoder(self) -> None:
+        decoder = MultiDecoder("deflate, gzip")
+        flushed: list[int] = []
+        for index, child in enumerate(decoder._decoders):
+            original_flush = child.flush
+
+            def flush(
+                index: int = index,
+                original_flush: typing.Callable[[], bytes] = original_flush,
+            ) -> bytes:
+                flushed.append(index)
+                return original_flush()
+
+            child.flush = flush  # type: ignore[method-assign]
+
+        decoder.flush()
+        assert flushed == [1, 0]
 
     def test_full_read_after_partial_read_with_buffered_decoded_data(self) -> None:
         data = zlib.compress(b"foobarbaz")

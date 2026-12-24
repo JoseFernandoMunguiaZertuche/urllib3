@@ -1,0 +1,1 @@
+Fixed ``MultiDecoder`` treating ``identity`` entries in ``Content-Encoding`` as deflate data, and flushed every decoder in the chain.
